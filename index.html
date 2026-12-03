@@ -3386,14 +3386,15 @@ if(!vfcHostOK()) vfcCloneLock('boot');
 const IG_GLYPH = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0"><rect x="2.5" y="2.5" width="19" height="19" rx="5.5" stroke="#fff" stroke-width="2.2"/><circle cx="12" cy="12" r="4.4" stroke="#fff" stroke-width="2.2"/><circle cx="17.6" cy="6.4" r="1.4" fill="#fff"/></svg>';
 
 // ═══ AVISO DE NOVA VERSÃO ═══
-const APP_VER = '10.28';
+const APP_VER = '10.29';
 // Novidades desta versão — atualize este bloco a cada lançamento.
 // O aviso aparece automaticamente para TODO usuário que abrir o app numa
 // versão que ainda não viu (controle por APP_VER), uma única vez.
 const NOVIDADES = {
-  ver: '10.28',
+  ver: '10.29',
   titulo: 'Novidades da versão 🚀',
   itens: [
+    ['🛟','Aviso de backup que não sumia (Android)','Corrigido: em alguns celulares a faixa vermelha “Seus dados estão em risco” continuava aparecendo depois do backup. Agora o app só diz “anexos dentro do backup” se o arquivo realmente foi salvo, trata o caso em que o celular recusa a tela de salvar, e avisa o motivo se não conseguir gravar a marca do backup. Também há a opção <b>Já salvei o backup</b> na própria faixa.'],
     ['♾️','Plano Pro vitalício','Agora existe o código Pro sem prazo de validade, liberado para sempre no aparelho. Quem recebe esse código não precisa mais renovar.'],
     ['📱','Envio de fotos e exames mais seguro no iPhone','Se o envio de uma foto ou PDF falhar, o aviso agora diz o motivo (sem espaço no aparelho, armazenamento bloqueado pelo Safari, foto que não abre) e o que fazer. O app também tenta reabrir o armazenamento sozinho antes de desistir.'],
     ['🛡️','Mais segurança no app','Reforçamos a proteção do VetFlowCare contra cópias não autorizadas e a proteção da sua licença Pro. Nada muda no seu uso do dia a dia e seus dados continuam guardados só no seu aparelho.'],
@@ -4307,7 +4308,7 @@ function downloadRescue(){
   a.click();
 }
 function daysSinceBackup(){
-  const d = testStorage.getItem('vfc_last_backup');
+  const d = window._bkForcado || testStorage.getItem('vfc_last_backup');
   if(!d) return 9999;
   return Math.floor((new Date(todayISO()) - new Date(d)) / 86400000);
 }
@@ -7267,7 +7268,8 @@ function renderHome(){
       <div style="display:flex;gap:8px;margin-top:10px">
         <button class="btn sm" style="flex:1;background:${_cor}" onclick="exportJSON()">💾 Fazer backup</button>
         <button class="btn sm outline" style="flex:1" onclick="openCentralProtecao()">🛡️ Central</button>
-      </div></div>`;
+      </div>
+      <div style="text-align:center;margin-top:8px"><button style="background:none;color:var(--muted);font-size:11.5px;text-decoration:underline;padding:2px 6px" onclick="jaFizBackup()">Já salvei o backup</button></div></div>`;
   }
   const _recLate = allReceivables().some(r=>r.status==='pendente' && daysUntil(r.due)<0);
   h += `<div class="card" style="display:flex;align-items:center;gap:11px;cursor:pointer;margin-bottom:16px;padding:13px 16px" onclick="goFinance()">
@@ -9495,7 +9497,7 @@ function renderSettings(){
     <div style="font-weight:900;font-size:20px;margin-top:10px">Vet<span style="color:var(--primary)">Flow</span></div>
     <div style="font-family:Georgia,serif;font-style:italic;color:var(--primary);font-size:14px">Care</div>
     <div style="color:var(--muted);font-size:10px;letter-spacing:2px;font-weight:600;margin-top:6px">ORGANIZA · CONECTA · CUIDA</div>
-    <div style="color:var(--muted);font-size:11px;margin-top:8px">v10.28 · Gestão Veterinária</div>
+    <div style="color:var(--muted);font-size:11px;margin-top:8px">v10.29 · Gestão Veterinária</div>
     <div style="margin-top:26px;padding-top:16px;border-top:1px solid var(--border);text-align:center">
       <button style="background:none;border:none;color:var(--muted);font-size:11px;text-decoration:underline;padding:0;margin-bottom:12px" onclick="viewTermsAgain()">📜 Termos de Uso e Privacidade</button>
       <div style="font-size:12px;font-weight:800;color:var(--text);letter-spacing:.5px">B&amp;G Systems</div>
@@ -9975,6 +9977,7 @@ async function saveFileSAF(name, blob){
   }
   // 1) Desktop/Chrome com seletor de arquivo nativo
   if(window.showSaveFilePicker){
+    const _t0 = Date.now();
     try{
       const h = await showSaveFilePicker({suggestedName:name});
       const w = await h.createWritable();
@@ -9982,7 +9985,7 @@ async function saveFileSAF(name, blob){
       backupConcluido();
       toast('💾 Backup salvo!');
       return true;
-    }catch(e){ if(e.name === 'AbortError') return false; }
+    }catch(e){ if(e.name === 'AbortError' && Date.now() - _t0 > 1200) return false; /* v10.29: recusa instantânea não é o usuário cancelando: segue para compartilhar/baixar */ }
   }
   // 2) Android/celular: oferece escolher o destino (Arquivos/Drive/WhatsApp) ou baixar direto
   window._pendFile = {name, blob};
@@ -10062,8 +10065,8 @@ async function exportEncBackup(){
     if(!(await bkConfirmarFaltando())) return;
     const auth=getAuth(),blob=await encodeDatabase(window._cryptoKey,auth,snapshot);
     const pack=JSON.stringify({__vfcbak:2,exportedAt:todayISO(),auth:JSON.stringify(auth),blob});
-    await saveFileSAF('vetflowcare_backup_criptografado_'+todayISO()+'.vfcbak',new Blob([pack],{type:'application/json'}));
-    bkAvisoFinal();
+    const _ok = await saveFileSAF('vetflowcare_backup_criptografado_'+todayISO()+'.vfcbak',new Blob([pack],{type:'application/json'}));
+    if(_ok) bkAvisoFinal();
   }catch(e){if(e?.name!=='AbortError')toast('⚠ Backup não concluído. '+e.message);}
 }
 // ═══ TUTORIAL: como funcionam os backups ═══
@@ -10113,7 +10116,7 @@ async function doExportJSON(){
   let blob;
   try{ blob = bkMontarBlob(snapshot); }catch(e){ toast('⚠ Backup não concluído. '+e.message); return; }
   try{
-    if(window.showSaveFilePicker || isNativeApp()){ await saveFileSAF('vetflowcare_backup_'+todayISO()+'.json', blob); bkAvisoFinal(); return; }
+    if(window.showSaveFilePicker || isNativeApp()){ const _ok = await saveFileSAF('vetflowcare_backup_'+todayISO()+'.json', blob); if(_ok) bkAvisoFinal(); return; }
     throw new Error('unsupported');
   }catch(e){ if(e?.name==='AbortError') return; }
   const a = document.createElement('a');
@@ -10516,16 +10519,32 @@ function rotuloSnap(k){
 // Nenhuma proteção local salva de celular perdido, roubado ou quebrado.
 // O app conta as alterações desde o último backup e aumenta o tom.
 function marcarAlteracao(){
+  if(window._bkForcado){ window._bkAltMem = (window._bkAltMem||0) + 1; return; }
   try{
     const n = parseInt(testStorage.getItem('vfc_alt') || '0') + 1;
     testStorage.setItem('vfc_alt', String(n));
   }catch(e){}
 }
-function altsSemBackup(){ return parseInt(testStorage.getItem('vfc_alt') || '0') || 0; }
+function altsSemBackup(){ if(window._bkForcado) return window._bkAltMem||0; return parseInt(testStorage.getItem('vfc_alt') || '0') || 0; }
 // v10.20: chamado SÓ quando o arquivo de backup foi realmente salvo/enviado (nunca em cancelamento)
 function backupConcluido(){
-  try{ zerarAlteracoes(); }catch(e){}
+  let ok = false, erro = '';
+  try{
+    zerarAlteracoes();
+    ok = (parseInt(localStorage.getItem('vfc_alt')||'0')||0) === 0 && localStorage.getItem('vfc_last_backup') === todayISO();
+  }catch(e){ erro = (e && (e.name||e.message)) || String(e); }
+  if(ok){ window._bkForcado = null; window._bkAltMem = 0; }
+  else{
+    // v10.29: o celular não deixou gravar a marca — limpa o aviso nesta sessão e conta o motivo
+    window._bkForcado = todayISO(); window._bkAltMem = 0;
+    setTimeout(()=>toast('⚠ Backup feito, mas o celular não deixou gravar o aviso'+(erro?' ('+erro+')':'')+'. Ele some agora e pode voltar ao reabrir o app.'), 300);
+  }
   try{ render(); }catch(e){}
+}
+function jaFizBackup(){
+  vfcConfirm({icon:'💾', title:'Você já salvou o backup?', msg:'Use só se o arquivo do backup já está guardado (Arquivos, Drive ou WhatsApp). O aviso vermelho será limpo.',
+    note:'Se não tiver certeza, toque em Cancelar e faça o backup de novo.', noteColor:'var(--vac)',
+    noLabel:'Cancelar', yesLabel:'Sim, já salvei', yesBg:'var(--primary)', yes:'backupConcluido()'});
 }
 function zerarAlteracoes(){
   testStorage.setItem('vfc_alt', '0');
